@@ -279,6 +279,12 @@ const RATE_LIMITS = {
   "app-sync": 30,
   "app-packed": 60,
   "app-ops": 60,
+  // the app registering its phone for pushes: on launch and when iOS hands it a new
+  // token, so a handful a minute is already generous
+  "app-push-token": 20,
+  // an owner's explicit push to the trip's people (the app's notify op, MCP
+  // notify_trip), per account: each one buzzes somebody's phone
+  "push-notify": 6,
   // the admin gate itself (see requireAdmin) — throttled against brute force
   "admin": 30,
 } as const satisfies Record<string, number>;

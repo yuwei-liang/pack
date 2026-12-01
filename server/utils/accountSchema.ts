@@ -134,4 +134,20 @@ export const ACCOUNT_DDL: string[] = [
   `CREATE UNIQUE INDEX IF NOT EXISTS idx_list_members_identity ON list_members (list_id, user_id)`,
   `CREATE INDEX IF NOT EXISTS idx_list_members_user ON list_members (user_id)`,
 
+  // push_tokens — the account's phones, for APNs pushes (server/utils/push.ts). One row
+  // per (account, phone label): the same phone registering again replaces its token.
+  // A device token is an address, not a credential, so it is stored as given.
+  `CREATE TABLE IF NOT EXISTS push_tokens (
+    id serial PRIMARY KEY,
+    user_id integer NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+    label text NOT NULL,
+    token text NOT NULL,
+    environment text NOT NULL CHECK (environment IN ('production', 'sandbox')),
+    bundle_id text NOT NULL,
+    created_at timestamptz NOT NULL DEFAULT now(),
+    updated_at timestamptz NOT NULL DEFAULT now()
+  )`,
+  `CREATE UNIQUE INDEX IF NOT EXISTS idx_push_tokens_identity ON push_tokens (user_id, label)`,
+  `CREATE INDEX IF NOT EXISTS idx_push_tokens_token ON push_tokens (token)`,
+
   ];

@@ -10,6 +10,7 @@ import {
   credentials,
   listClaims,
   lists,
+  pushTokens,
   sessions,
   users,
   vaultFolders,
@@ -29,7 +30,7 @@ interface AccountDeletion {
  * Delete `userId` and everything that exists only because of it.
  *
  * GOES, ALWAYS: the account row, its sessions and pending sign-in links, its
- * passkeys, its assistant tokens, its claims, and its vault with every item and
+ * passkeys, its assistant tokens, its phones' push tokens, its claims, and its vault with every item and
  * folder in it. A vault has exactly one owner, so none of that is shared — it's
  * gone in the strong sense rather than soft-deleted, because no link remains that
  * could bring it back and nobody else could miss it.
@@ -100,6 +101,8 @@ export async function deleteAccount(
   await db.delete(listClaims).where(eq(listClaims.userId, userId));
   await db.delete(credentials).where(eq(credentials.userId, userId));
   await db.delete(accessTokens).where(eq(accessTokens.userId, userId));
+  // the FK cascades too; said here so the list of what goes stays one read
+  await db.delete(pushTokens).where(eq(pushTokens.userId, userId));
   await db.delete(authTokens).where(eq(authTokens.userId, userId));
   await db.delete(sessions).where(eq(sessions.userId, userId));
   await db.delete(users).where(eq(users.id, userId));

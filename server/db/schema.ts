@@ -557,3 +557,18 @@ export const listMembers = pgTable("list_members", {
   addedBy: integer("added_by").notNull(),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 });
+
+// push_tokens — where to reach an account's phones with an APNs push: one row per
+// phone (the app's `label`, "心安 · iPhone · AB12"), so a phone that gets a new token
+// replaces its old one. A device token is an address, not a credential: it lets Apple
+// deliver to that app on that phone and nothing more. See server/utils/push.ts.
+export const pushTokens = pgTable("push_tokens", {
+  id: serial("id").primaryKey(),
+  userId: integer("user_id").notNull(),
+  label: text("label").notNull(),
+  token: text("token").notNull(),
+  environment: text("environment").notNull(),
+  bundleId: text("bundle_id").notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+});

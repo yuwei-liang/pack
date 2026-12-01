@@ -6,6 +6,7 @@ import { touchVaultByUser } from "../../utils/vaultAuth";
 import { listVaultFolders, listVaultItems } from "../../utils/vaultRepo";
 import { listCarryMembers } from "../../utils/carryMembers";
 import { listCarry } from "../../utils/carryRepo";
+import { listPushDevices } from "../../utils/push";
 import { everythingExport } from "../../../shared/exporters/everything";
 
 // Take your data with you: every list this account has claimed, in full, plus My Gear,
@@ -43,5 +44,7 @@ export default defineEventHandler(async (event) => {
     ...everythingExport(lists, { items, folders }, new Date().toISOString()),
     carryRequests,
     carryMembers: await listCarryMembers(user.id),
+    // the phones registered for pushes: names and dates, not the device tokens
+    pushDevices: await listPushDevices(db, user.id),
   };
 });

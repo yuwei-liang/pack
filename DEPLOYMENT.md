@@ -48,3 +48,23 @@ vercel deploy --prod --yes --scope yuwei-liangs-projects
 首次访问已登录协作接口会幂等创建 `carry_requests` 与 `carry_reservations`；使用现有独立 Neon 数据库，不迁移或覆盖原清单数据。已接受的重量从来源实时读取，分组、顺序与打包状态属于接收方。发起者可取消请求；内容/数量变化须重新确认。账户导出包含协作记录，删除账户会清除对应请求。
 
 提醒邮件复用现有 Resend 配置，仅在用户勾选提醒时发送。邮件是收件箱入口，不含来源清单链接或登录凭证。测试使用合成账户；临时 QA 入口已移除。
+
+## 推送通知（APNs）
+
+心安 v0.2.16 起把手机的 APNs device token 发到 `POST /api/app/push-token`。行程（plan）的时间线有实质变化（新增/删除行程，或改了开始/结束时间、标题、状态、坐标；ownerOnly 的条目不算）时，Pack 给这趟行程的其他人推送一条；owner 也可以用 app 的 `{t:"notify"}` op 或 MCP `notify_trip` 主动推送。代码见 `server/utils/push.ts`、`server/utils/apns.ts`、`server/utils/planChanges.ts`。
+
+需要三个 production 环境变量（缺任何一个时推送自动关闭，只记一行日志，其他功能不受影响）：
+
+- `APNS_KEY_ID`：Apple Developer → Keys 里 APNs key 的 Key ID
+- `APNS_TEAM_ID`：Apple Developer Team ID
+- `APNS_KEY_P8`：那个 `.p8` 文件的完整 PEM 内容（含 BEGIN/END 行；换行写成 `\n` 也可以）
+
+```sh
+cd /Users/yuweiliang/workspaces/pack
+vercel env add APNS_KEY_ID production --scope yuwei-liangs-projects
+vercel env add APNS_TEAM_ID production --scope yuwei-liangs-projects
+vercel env add APNS_KEY_P8 production --scope yuwei-liangs-projects < /path/to/AuthKey_XXXXXXXXXX.p8
+vercel deploy --prod --yes --scope yuwei-liangs-projects
+```
+
+`push_tokens` 表在第一次访问账户相关接口时由 `ACCOUNT_DDL` 幂等创建，无需手动迁移。同一个 key 同时适用于 production 和 sandbox（Xcode 直接运行的 build）两种 token，服务器按手机上报的 `environment` 选择 APNs 主机。

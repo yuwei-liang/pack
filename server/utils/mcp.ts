@@ -44,6 +44,7 @@ import type { ItemPatch } from "../../shared/ops";
 import { catalogRowsById, productVariants, searchCatalog } from "./catalog";
 import { backfillVaultFromClaims, claimedEditHash, claimedListSummaries, claimLists } from "./claimRepo";
 import { addListMember, listMemberEmails, MAX_LIST_MEMBERS, removeListMember } from "./listMembers";
+import { deferPush, NOTIFY_BODY_MAX, NOTIFY_TITLE_MAX, parseNotice, pushNotice, pushPlanChange } from "./push";
 import { accessTokenFrom, resolveAccessToken, type AccessScope } from "./accessTokens";
 import { useAccountDb, useCatalogDb, useVaultDb, type Db } from "./db";
 import { applyOpsByEditHash, createList, getByEditHash, getPlanByEditHash, setPlanByEditHash, getByShareCode, getTextByShareCode } from "./listRepo";
@@ -516,6 +517,10 @@ const TRIP_OUTPUT = complete({
 
 const MEMBERS_OUTPUT = complete({
   members: { type: "array", description: "Oldest first.", items: complete({ email: str("The email the member signs in with.") }) },
+});
+const NOTIFY_OUTPUT = complete({
+  recipients: { type: "integer", description: "Accounts it was for: the trip's people chosen by to, minus this one." },
+  delivered: { type: "integer", description: "Phones Apple accepted it for. 0 when nobody it was for has turned notifications on in the app." },
 });
 const MY_LISTS_OUTPUT = complete({
   lists: {
@@ -998,6 +1003,25 @@ const MCP_TOOL_REGISTRY: RegisteredMcpTool[] = [
     outputSchema: MEMBERS_OUTPUT,
     annotations: SET,
     run: (event, args) => membersTool(event, args, "remove"),
+  },
+  {
+    name: "notify_trip",
+    title: "Send a trip's people a notification",
+    description: `Sends a push notification to the phones of a trip's other people in the app (心安): its members, or with to "all" its other owners as well, never this account. For news they should see now ("订好了", "集合时间改到 8:30"); changes to the plan's timeline already notify on their own, so don't repeat those. A tap opens the trip, at segment_id when given and visible to members. Only for a list saved to this connector's account, named by share_code; needs a read-and-write token, and a few a minute at most.`,
+    inputSchema: {
+      type: "object",
+      properties: {
+        share_code: OWNER_SHARE_ARG,
+        title: { type: "string", maxLength: NOTIFY_TITLE_MAX, description: "Short, shown in bold." },
+        body: { type: "string", maxLength: NOTIFY_BODY_MAX, description: "The message." },
+        segment_id: str("A plan segment id (get_plan) to open on a tap."),
+        to: { type: "string", enum: ["members", "all"], description: 'members: the trip\'s members only; all (the default): its other owners too.' },
+      },
+      required: ["share_code", "title", "body"],
+    },
+    outputSchema: NOTIFY_OUTPUT,
+    annotations: ADD,
+    run: notifyTrip,
   },
   {
     name: "list_my_gear",
@@ -2239,6 +2263,7 @@ async function setPlan(event: H3Event, args: Record<string, unknown>): Promise<T
   else if (args.tz === null) delete plan.tz;
   const after = await setPlanByEditHash(hash, plan);
   if (after === null) return fail(NO_EDIT_LIST);
+  await pushPlanChangeAfter(event, hash, current, after);
   return ok({ plan: after ?? EMPTY_PLAN, created, missing: [] });
 }
 
@@ -2263,7 +2288,41 @@ async function removePlanItems(event: H3Event, args: Record<string, unknown>): P
   if (!found.size) return ok({ plan: current ?? EMPTY_PLAN, created: [], missing });
   const after = await setPlanByEditHash(hash, plan);
   if (after === null) return fail(NO_EDIT_LIST);
+  await pushPlanChangeAfter(event, hash, current, after);
   return ok({ plan: after ?? EMPTY_PLAN, created: [], missing });
+}
+
+/** The trip's other people hear about a plan change that matters to them (push.ts):
+ *  everyone on the trip but the connector's own account, when it carries one. Never
+ *  fails the tool: the plan has already changed. */
+async function pushPlanChangeAfter(event: H3Event, hash: string, before: TripPlan | undefined, after: TripPlan | undefined): Promise<void> {
+  await deferPush(event, async () => {
+    const access = await connectorAccount(event);
+    const actor = typeof access === "object" ? access.userId : null;
+    await pushPlanChange(await useAccountDb(), hash, before, after, actor);
+  });
+}
+
+async function notifyTrip(event: H3Event, args: Record<string, unknown>): Promise<ToolResult> {
+  const where = `${trustedOrigin(event)}/account`;
+  const access = await connectorAccount(event);
+  if (access === "missing") return fail(`Notifying a trip's people needs this connector to carry the owner's access token. Make a read-and-write one at ${where} under Assistant access.`);
+  if (access === "revoked") return fail(`That access token doesn't open an account any more; it may have been revoked. Make a new one at ${where}.`);
+  if (access.scope !== "write") return fail(`This access token can only read. Make a read-and-write one at ${where} to notify a trip's people.`);
+  const code = shareCodeFrom(args.share_code);
+  if (!code) return fail(NO_SHARE);
+  const to = args.to ?? "all";
+  if (to !== "all" && to !== "members") return fail('to must be "members" or "all".');
+  const notice = parseNotice({ title: args.title, body: args.body, segmentId: args.segment_id });
+  if (typeof notice === "string") return fail(notice.replace("segmentId", "segment_id") + ".");
+  const db = await useAccountDb();
+  const hash = await claimedEditHash(db, access.userId, code);
+  if (!hash) return fail("That list isn't saved to this connector's account (list_my_lists names the ones that are). Only an account holding the list can notify its people.");
+  await rateLimitSubject("push-notify", `app:${access.userId}`);
+  const plan = await getPlanByEditHash(hash, db);
+  const sent = await pushNotice(db, hash, notice, access.userId, to, plan);
+  if (!sent) return fail(NO_EDIT_LIST);
+  return ok({ recipients: sent.recipients, delivered: sent.delivered });
 }
 
 async function setTrip(event: H3Event, args: Record<string, unknown>): Promise<ToolResult> {
