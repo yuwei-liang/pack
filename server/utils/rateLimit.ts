@@ -282,6 +282,9 @@ const RATE_LIMITS = {
   // the app registering its phone for pushes: on launch and when iOS hands it a new
   // token, so a handful a minute is already generous
   "app-push-token": 20,
+  // the app asking Claude on the owner's key (claude.post.ts): each call costs money,
+  // and a person types a question or scans a receipt a few times a minute at most
+  "app-claude": 6,
   // an owner's explicit push to the trip's people (the app's notify op, MCP
   // notify_trip), per account: each one buzzes somebody's phone
   "push-notify": 6,
