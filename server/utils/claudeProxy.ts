@@ -7,8 +7,9 @@ import type { Db } from "./db";
 // a fixed model, a capped output, no tools — a text/JSON answer and nothing that acts.
 // Off (503) until ANTHROPIC_API_KEY is set; off for everyone else (403).
 
-export const CLAUDE_MODEL = "claude-opus-5-5";
-export const CLAUDE_MAX_TOKENS = 8000;
+export const CLAUDE_MODEL = "claude-opus-5-6";
+// The most any of the app's questions asks for (a receipt, a recipe page); thinking counts too.
+export const CLAUDE_MAX_TOKENS = 16_000;
 const MESSAGES_MAX = 40;
 const TEXT_MAX = 200_000;
 const IMAGE_TYPES = new Set(["image/jpeg", "image/png", "image/webp", "image/gif"]);

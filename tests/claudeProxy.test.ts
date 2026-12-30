@@ -82,6 +82,14 @@ describe("POST /api/app/claude", () => {
     expect(calls).toEqual([{ key: "sk-test", req: { system: "你是助手", max_tokens: 100, messages: [{ role: "user", content: "你好" }], output_config: { effort: "low" } } }]);
   });
 
+  it("passes on the longest answer the app asks for, and one that broke off before its schema", async () => {
+    // Opus 5.6 can stop with a cut-off JSON answer; the app looks at stop_reason and asks again.
+    const cut = { type: "message", stop_reason: "schema_enforcement_failed", content: [{ type: "text", text: '{"a":' }] };
+    answer = async () => cut;
+    expect(await call(yuwei, { ...ASK, max_tokens: 16_000 })).toEqual({ status: 200, body: cut });
+    expect(calls[0]!.req.max_tokens).toBe(16_000);
+  });
+
   it("refuses an account not on the list (403), and stays off without a key (503)", async () => {
     expect((await call(stranger, ASK)).status).toBe(403);
     process.env.CLAUDE_PROXY_EMAILS = "";
@@ -121,12 +129,12 @@ describe("parseClaudeRequest", () => {
       messages: [{ role: "user", content: [img, { type: "text", text: "读小票" }] }],
       output_config: { format: { type: "json_schema", schema: { type: "object" } } },
     });
-    expect(CLAUDE_MODEL).toBe("claude-opus-5-5");
+    expect(CLAUDE_MODEL).toBe("claude-opus-5-6");
   });
 
   it("refuses what it can't pass on", () => {
     for (const bad of [
-      null, [], { ...ASK, max_tokens: 0 }, { ...ASK, max_tokens: 8001 }, { ...ASK, max_tokens: 1.5 },
+      null, [], { ...ASK, max_tokens: 0 }, { ...ASK, max_tokens: 16_001 }, { ...ASK, max_tokens: 1.5 },
       { ...ASK, messages: [] }, { ...ASK, messages: [{ role: "system", content: "x" }] },
       { ...ASK, messages: [{ role: "user", content: "a" }, { role: "assistant", content: "b" }] },
       { ...ASK, messages: [{ role: "user", content: [{ type: "tool_use", id: "x" }] }] },
